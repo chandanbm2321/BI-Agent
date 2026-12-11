@@ -180,6 +180,7 @@ def answer_question(question: str, explain: bool = True) -> dict:
     result = {"question": question, "status": "error", "message": "", "assumptions": "",
               "sql": None, "df": None, "explanation": None, "attempts": 0}
     problems: list[str] = []
+    result["problems"] = problems
 
     if not question:
         result["message"] = "Please type a question."
