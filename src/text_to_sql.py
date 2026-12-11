@@ -32,7 +32,7 @@ Reply with ONE JSON object and nothing else, in exactly this shape:
 {"status": "sql" or "clarify" or "cannot_answer", "sql": "...", "assumptions": "...", "message": "..."}
 
 - "sql": write exactly one read-only SELECT query (a WITH clause is fine). Put any assumption you made (date range, metric definition) in one short sentence in "assumptions", or "" if none.
-- "clarify": use only when the question is too ambiguous to answer even with a reasonable assumption. Put one short clarifying question in "message".
+- "clarify": use when the request names no specific measure, comparison or question to answer, only a topic or a general feeling (for example "tell me about the business" or "what's going on?"), or when it is too ambiguous to answer even with a reasonable assumption. Put one short clarifying question in "message". If the request does name a measure but leaves the period, region or breakdown open, do not ask: make a reasonable assumption (all data, or the latest year) and state it in "assumptions".
 - "cannot_answer": use when the database does not contain the information needed, or the question is unrelated to this data. Put a short reason in "message".
 
 Rules for the SQL:

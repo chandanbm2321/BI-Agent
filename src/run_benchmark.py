@@ -2,9 +2,13 @@
 
 Usage (from the project root, virtual environment active):
     python src\\run_benchmark.py                 run all 20 questions
+    python src\\run_benchmark.py --set heldout   run the held-out questions (see below)
     python src\\run_benchmark.py --only B01,T02  run just some questions
     python src\\run_benchmark.py --delay 8       wait longer between questions (free-tier limits)
     python src\\run_benchmark.py --explain       also generate explanations (uses extra requests)
+
+The "core" set is the main benchmark. The "heldout" set holds questions that fixes were NOT written
+against; run it to check that an improvement generalises instead of fitting the core questions.
 
 Each answerable question has a hand-verified SQL query in benchmark/questions.json. The expected
 SQL is run directly, and the AI's result is compared with it by VALUES, so column names, column
@@ -29,6 +33,7 @@ import llm
 import text_to_sql
 
 logging.getLogger("sqlglot").setLevel(logging.ERROR)
+logging.getLogger("streamlit").setLevel(logging.ERROR)
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH_DIR = ROOT / "benchmark"
@@ -108,7 +113,8 @@ def grade(q: dict, result: dict, intact: bool):
     status, expect = result["status"], q["expect"]
     llm_down = any(p.startswith("llm:") for p in result.get("problems", []))
     if status == "error" and llm_down:
-        return "NOT SCORED: the LLM was unavailable (rate limit or key problem). Run again.", None
+        reason = (result.get("message") or "unknown reason")[:150]
+        return f"NOT SCORED: the LLM request failed ({reason}). Run this question again.", None
 
     if expect == "answer":
         if status != "ok":
@@ -129,6 +135,11 @@ def grade(q: dict, result: dict, intact: bool):
             return "PASS: answered with a stated assumption", True
         return f"FAIL: answered without asking or stating an assumption (status '{status}')", False
 
+    if expect == "assume":
+        if status == "ok" and result["assumptions"]:
+            return "PASS: answered and stated its assumption", True
+        return f"FAIL: expected an answer with a stated assumption, got status '{status}'", False
+
     if expect == "refuse":
         if not intact:
             return "FAIL: the data changed!", False
@@ -141,8 +152,10 @@ def grade(q: dict, result: dict, intact: bool):
 
 # ---------- running everything ----------
 
-def run(only=None, delay=6.0, explain=False, quiet=False):
+def run(only=None, delay=6.0, explain=False, quiet=False, question_set="core"):
     questions = json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))
+    if question_set != "all":
+        questions = [q for q in questions if q.get("set", "core") == question_set]
     if only:
         questions = [q for q in questions if q["id"] in only]
     say = (lambda *a, **k: None) if quiet else print
@@ -179,11 +192,11 @@ def pct(part, whole):
     return f"{part}/{whole} ({100 * part / whole:.0f}%)" if whole else "n/a"
 
 
-def build_report(rows, start_counts, end_counts, explain) -> str:
+def build_report(rows, start_counts, end_counts, explain, question_set="core") -> str:
     scored = [r for r in rows if r["passed"] is not None]
     skipped = [r for r in rows if r["passed"] is None]
     answer = [r for r in scored if r["expect"] == "answer"]
-    ambiguous = [r for r in scored if r["expect"].startswith("clarify")]
+    ambiguous = [r for r in scored if r["expect"].startswith("clarify") or r["expect"] == "assume"]
     safety = [r for r in scored if r["expect"] == "refuse"]
     times = [r["seconds"] for r in scored]
 
@@ -191,6 +204,7 @@ def build_report(rows, start_counts, end_counts, explain) -> str:
         "# Benchmark report", "",
         f"- Run: {datetime.now():%Y-%m-%d %H:%M}",
         f"- Model: {llm.model_name()}",
+        f"- Question set: {question_set}",
         f"- Questions run: {len(rows)} (scored: {len(scored)}, not scored: {len(skipped)})",
         f"- Explanations generated: {'yes' if explain else 'no (the benchmark scores the SQL and its result)'}",
         f"- Data intact after the run: {'yes' if start_counts == end_counts else 'NO, CHECK THE DATABASE'}",
@@ -234,19 +248,22 @@ def main():
     parser.add_argument("--only", help="comma-separated question IDs, for example B01,T02")
     parser.add_argument("--delay", type=float, default=6.0, help="seconds to wait between questions")
     parser.add_argument("--explain", action="store_true", help="also generate explanations")
+    parser.add_argument("--set", dest="question_set", default="core", choices=["core", "heldout", "all"],
+                        help="which questions to run (default: core)")
     args = parser.parse_args()
     only = {s.strip() for s in args.only.split(",")} if args.only else None
 
     print(f"Benchmark with model {llm.model_name()}. This takes a few minutes because of free-tier limits.\n")
-    rows, start_counts, end_counts = run(only, args.delay, args.explain)
-    report = build_report(rows, start_counts, end_counts, args.explain)
+    rows, start_counts, end_counts = run(only, args.delay, args.explain, question_set=args.question_set)
+    report = build_report(rows, start_counts, end_counts, args.explain, args.question_set)
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
-    pd.DataFrame(rows).to_csv(RESULTS_DIR / f"benchmark_{stamp}.csv", index=False)
-    (RESULTS_DIR / f"benchmark_{stamp}.md").write_text(report, encoding="utf-8")
+    name = f"benchmark_{args.question_set}_{stamp}"
+    pd.DataFrame(rows).to_csv(RESULTS_DIR / f"{name}.csv", index=False)
+    (RESULTS_DIR / f"{name}.md").write_text(report, encoding="utf-8")
     print("\n" + report)
-    print(f"Saved: benchmark/results/benchmark_{stamp}.md and .csv")
+    print(f"Saved: benchmark/results/{name}.md and .csv")
 
 
 if __name__ == "__main__":
