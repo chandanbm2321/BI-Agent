@@ -6,6 +6,7 @@ Usage (from the project root, virtual environment active):
     python src\\run_benchmark.py --only B01,T02  run just some questions
     python src\\run_benchmark.py --delay 8       wait longer between questions (free-tier limits)
     python src\\run_benchmark.py --explain       also generate explanations (uses extra requests)
+    python src\\run_benchmark.py --tag v3        label the result files, so versions stay separate
 
 The "core" set is the main benchmark. The "heldout" set holds questions that fixes were NOT written
 against; run it to check that an improvement generalises instead of fitting the core questions.
@@ -248,6 +249,7 @@ def main():
     parser.add_argument("--only", help="comma-separated question IDs, for example B01,T02")
     parser.add_argument("--delay", type=float, default=6.0, help="seconds to wait between questions")
     parser.add_argument("--explain", action="store_true", help="also generate explanations")
+    parser.add_argument("--tag", default="", help="a label such as v3, added to the result file names")
     parser.add_argument("--set", dest="question_set", default="core", choices=["core", "heldout", "all"],
                         help="which questions to run (default: core)")
     args = parser.parse_args()
@@ -259,7 +261,8 @@ def main():
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
-    name = f"benchmark_{args.question_set}_{stamp}"
+    tag = f"{args.tag.strip()}_" if args.tag.strip() else ""
+    name = f"benchmark_{args.question_set}_{tag}{stamp}"
     pd.DataFrame(rows).to_csv(RESULTS_DIR / f"{name}.csv", index=False)
     (RESULTS_DIR / f"{name}.md").write_text(report, encoding="utf-8")
     print("\n" + report)

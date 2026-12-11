@@ -225,8 +225,8 @@
     "expect": "answer",
     "expected_sql": "WITH m AS (SELECT c.region, date_trunc('month', o.order_date)::date AS month, SUM(oi.quantity * oi.unit_price) AS revenue FROM orders o JOIN customers c ON c.customer_id = o.customer_id JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status <> 'cancelled' GROUP BY 1, 2), l AS (SELECT region, month, revenue, LAG(revenue) OVER (PARTITION BY region ORDER BY month) AS prev FROM m) SELECT ROUND(100.0 * (revenue - prev) / prev, 2) AS mom_change_pct FROM l WHERE region = 'North' AND month = DATE '2025-11-01'",
     "check_columns": null,
-    "note": "Held-out: percentage change for one region and month.",
-    "set": "heldout"
+    "note": "Held-out: percentage change for one region and month. Moved to core: it exposed a conflict in metrics.md about unqualified 'revenue' (fixed in v3).",
+    "set": "core"
   },
   {
     "id": "H03",
@@ -245,8 +245,8 @@
     "expect": "assume",
     "expected_sql": null,
     "check_columns": null,
-    "note": "Held-out: names a measure but no period, so it should assume and say so.",
-    "set": "heldout"
+    "note": "Held-out: names a measure but no period, so it should assume and say so. Moved to core: it exposed a conflict in metrics.md about unqualified 'revenue' (fixed in v3).",
+    "set": "core"
   },
   {
     "id": "H05",
@@ -259,6 +259,36 @@
       "mom_change_pct"
     ],
     "note": "Held-out: a rupee reading gives a different answer (North, December).",
+    "set": "heldout"
+  },
+  {
+    "id": "H06",
+    "category": "time analysis",
+    "question": "What was total revenue in Q3 2025?",
+    "expect": "answer",
+    "expected_sql": "SELECT ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue_inr FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status <> 'cancelled' AND o.order_date >= DATE '2025-07-01' AND o.order_date < DATE '2025-10-01'",
+    "check_columns": null,
+    "note": "Held-out: bare 'revenue' with a period means gross revenue.",
+    "set": "heldout"
+  },
+  {
+    "id": "H07",
+    "category": "time analysis",
+    "question": "What was revenue last month?",
+    "expect": "answer",
+    "expected_sql": "SELECT ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue_inr FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status <> 'cancelled' AND o.order_date >= DATE '2025-12-01' AND o.order_date < DATE '2026-01-01'",
+    "check_columns": null,
+    "note": "Held-out: bare 'revenue' plus 'last month' (latest month in the data, December 2025).",
+    "set": "heldout"
+  },
+  {
+    "id": "H08",
+    "category": "joins",
+    "question": "What was net revenue for the East region in 2025?",
+    "expect": "answer",
+    "expected_sql": "SELECT ROUND(SUM(oi.quantity * oi.unit_price), 2) AS net_revenue_inr FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'delivered' AND c.region = 'East' AND o.order_date >= DATE '2025-01-01' AND o.order_date < DATE '2026-01-01'",
+    "check_columns": null,
+    "note": "Held-out: an explicit 'net' must still give net revenue after the fix.",
     "set": "heldout"
   }
 ]

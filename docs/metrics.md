@@ -5,6 +5,7 @@ LLM so its generated SQL uses the same meanings.
 
 | Metric | Definition | SQL idea |
 |---|---|---|
+| Revenue (without the word gross or net) | Means **gross revenue**. State this in the assumptions. Use net revenue only when the user says net, delivered only, or after returns | See gross revenue |
 | Gross revenue | Sum of `quantity * unit_price` over order lines in orders whose status is not `cancelled`. Returned orders still count | `WHERE o.status <> 'cancelled'` |
 | Net revenue | Gross revenue minus the value of returned orders. Equivalent to delivered orders only | `WHERE o.status = 'delivered'` |
 | Order count | Distinct non-cancelled orders | `COUNT(DISTINCT order_id)` |
@@ -16,7 +17,7 @@ LLM so its generated SQL uses the same meanings.
 | Customer satisfaction | Average review rating, with duplicate reviews counted once per `(order_id, product_id)` | `DISTINCT ON (order_id, product_id)` |
 | Region of an order | The `region` of the customer who placed it | Join `orders` to `customers` |
 | Month of an order | The calendar month of `order_date`, not of delivery | `date_trunc('month', order_date)` |
-| Month-on-month change | (this month minus previous month) divided by previous month, in percent | `LAG()` window function |
+| Month-on-month change (also called growth, drop, fall or increase) | The percentage change versus the previous month: (this month minus previous month) divided by previous month, times 100. Use the rupee difference only when the user explicitly asks for the amount, the rupees or the absolute change | `LAG()` window function |
 
 ## Assumptions
 - All amounts are in INR and are not adjusted for inflation.
@@ -24,7 +25,8 @@ LLM so its generated SQL uses the same meanings.
 - Cancelled orders are excluded from revenue but included when calculating the cancellation rate.
 - Diwali boosts sales in October and November. When comparing months, keep that seasonality in mind.
 
-## Ambiguous phrases the agent should ask about
-- "Revenue": gross or net?
-- "Last month" or "recently": which date range?
-- "South India": the `region = 'South'` group of states and cities in this dataset.
+## How to read common phrases (do not ask the user about these)
+- "Last month", "recently" or "this month": the latest month in the data (December 2025). State it in the assumptions.
+- "This year" or "last year": the latest year in the data (2025) or the year before it (2024). State it in the assumptions.
+- "South India", "the South" and similar: `region = 'South'`. The same applies to North, East, West and Central.
+- Revenue without the word gross or net: gross revenue.
