@@ -215,8 +215,8 @@
       "region",
       "mom_change_pct"
     ],
-    "note": "Held-out: 'month-on-month' means percentage change. A rupee reading gives a different answer (South, October).",
-    "set": "heldout"
+    "note": "Held-out: 'month-on-month' means percentage change. A rupee reading gives a different answer (South, October). Moved to core after failing in about half of the v3 runs (the model ranked by rupee change). Fixed in v4.",
+    "set": "core"
   },
   {
     "id": "H02",
@@ -258,8 +258,8 @@
       "region",
       "mom_change_pct"
     ],
-    "note": "Held-out: a rupee reading gives a different answer (North, December).",
-    "set": "heldout"
+    "note": "Held-out: a rupee reading gives a different answer (North, December). Moved to core after failing in about half of the v3 runs (the model ranked by rupee change). Fixed in v4.",
+    "set": "core"
   },
   {
     "id": "H06",
@@ -289,6 +289,45 @@
     "expected_sql": "SELECT ROUND(SUM(oi.quantity * oi.unit_price), 2) AS net_revenue_inr FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'delivered' AND c.region = 'East' AND o.order_date >= DATE '2025-01-01' AND o.order_date < DATE '2026-01-01'",
     "check_columns": null,
     "note": "Held-out: an explicit 'net' must still give net revenue after the fix.",
+    "set": "heldout"
+  },
+  {
+    "id": "H09",
+    "category": "time analysis",
+    "question": "Which product category had the biggest month-on-month revenue increase in 2025?",
+    "expected_sql": "WITH m AS (SELECT p.category AS dim, date_trunc('month', o.order_date)::date AS month, SUM(oi.quantity * oi.unit_price) AS revenue FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN products p ON p.product_id = oi.product_id WHERE o.status <> 'cancelled' GROUP BY 1, 2), l AS (SELECT dim, month, revenue, LAG(revenue) OVER (PARTITION BY dim ORDER BY month) AS prev FROM m) SELECT dim AS category, month, ROUND(100.0 * (revenue - prev) / prev, 2) AS mom_change_pct FROM l WHERE month >= DATE '2025-01-01' AND month < DATE '2026-01-01' AND prev IS NOT NULL ORDER BY 3 DESC LIMIT 1",
+    "check_columns": [
+      "category",
+      "mom_change_pct"
+    ],
+    "note": "Held-out for v4: percentage ranking by category (rupee reading gives Electronics).",
+    "expect": "answer",
+    "set": "heldout"
+  },
+  {
+    "id": "H10",
+    "category": "time analysis",
+    "question": "Which payment method had the biggest month-on-month revenue drop in 2024?",
+    "expected_sql": "WITH m AS (SELECT p.payment_method AS dim, date_trunc('month', o.order_date)::date AS month, SUM(p.amount) AS revenue FROM payments p JOIN orders o ON o.order_id = p.order_id WHERE TRUE GROUP BY 1, 2), l AS (SELECT dim, month, revenue, LAG(revenue) OVER (PARTITION BY dim ORDER BY month) AS prev FROM m) SELECT dim AS payment_method, month, ROUND(100.0 * (revenue - prev) / prev, 2) AS mom_change_pct FROM l WHERE month >= DATE '2024-01-01' AND month < DATE '2025-01-01' AND prev IS NOT NULL ORDER BY 3 ASC LIMIT 1",
+    "check_columns": [
+      "payment_method",
+      "mom_change_pct"
+    ],
+    "note": "Held-out for v4: percentage ranking by payment method (rupee reading gives Cash on Delivery).",
+    "expect": "answer",
+    "set": "heldout"
+  },
+  {
+    "id": "H11",
+    "category": "time analysis",
+    "question": "Which state had the biggest month-on-month revenue increase in 2024?",
+    "expected_sql": "WITH m AS (SELECT c.state AS dim, date_trunc('month', o.order_date)::date AS month, SUM(oi.quantity * oi.unit_price) AS revenue FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status <> 'cancelled' GROUP BY 1, 2), l AS (SELECT dim, month, revenue, LAG(revenue) OVER (PARTITION BY dim ORDER BY month) AS prev FROM m) SELECT dim AS state, month, ROUND(100.0 * (revenue - prev) / prev, 2) AS mom_change_pct FROM l WHERE month >= DATE '2024-01-01' AND month < DATE '2025-01-01' AND prev IS NOT NULL ORDER BY 3 DESC LIMIT 1",
+    "check_columns": [
+      "state",
+      "mom_change_pct"
+    ],
+    "note": "Held-out for v4: percentage ranking by state (rupee reading gives Gujarat).",
+    "expect": "answer",
     "set": "heldout"
   }
 ]

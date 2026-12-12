@@ -1,0 +1,131 @@
+id,category,question,expect,status,passed,verdict,attempts,seconds,schema_errors,assumptions,sql,problems,note
+H01,time analysis,Which region had the biggest month-on-month revenue increase in 2025?,answer,ok,True,PASS: correct result,1,2.7,0,Revenue is gross revenue. Month-on-month increase is measured by percentage growth for each region across 2025.,"WITH monthly_region_revenue AS (
+  SELECT
+    c.region,
+    CAST(DATE_TRUNC('MONTH', o.order_date) AS DATE) AS month,
+    SUM(oi.quantity * oi.unit_price) AS revenue_inr
+  FROM orders AS o
+  JOIN customers AS c
+    ON o.customer_id = c.customer_id
+  JOIN order_items AS oi
+    ON o.order_id = oi.order_id
+  WHERE
+    o.status <> 'cancelled' AND EXTRACT(YEAR FROM o.order_date) = 2025
+  GROUP BY
+    c.region,
+    CAST(DATE_TRUNC('MONTH', o.order_date) AS DATE)
+), lagged_revenue AS (
+  SELECT
+    region,
+    month,
+    revenue_inr,
+    LAG(revenue_inr) OVER (PARTITION BY region ORDER BY month) AS prev_month_revenue
+  FROM monthly_region_revenue
+), monthly_growth AS (
+  SELECT
+    region,
+    month,
+    revenue_inr,
+    prev_month_revenue,
+    ROUND((
+      (
+        revenue_inr - prev_month_revenue
+      ) / prev_month_revenue
+    ) * 100.0, 2) AS mom_increase_pct
+  FROM lagged_revenue
+  WHERE
+    prev_month_revenue > 0
+)
+SELECT
+  region,
+  month,
+  revenue_inr,
+  prev_month_revenue,
+  mom_increase_pct
+FROM monthly_growth
+ORDER BY
+  mom_increase_pct DESC NULLS LAST
+LIMIT 1",,"Held-out: 'month-on-month' means percentage change. A rupee reading gives a different answer (South, October)."
+H03,ambiguous,Give me an overview,clarify,clarify,True,PASS: asked for clarification,1,1.3,0,,,,"Held-out: no measure named, so it should ask."
+H05,time analysis,Which region had the biggest month-on-month revenue drop in 2024?,answer,ok,True,PASS: correct result,1,3.3,0,Revenue is gross revenue (excluding cancelled orders). Month-on-month drops are evaluated for the year 2024.,"WITH monthly_region_revenue AS (
+  SELECT
+    c.region,
+    CAST(DATE_TRUNC('MONTH', o.order_date) AS DATE) AS month,
+    SUM(oi.quantity * oi.unit_price) AS revenue_inr
+  FROM orders AS o
+  JOIN customers AS c
+    ON o.customer_id = c.customer_id
+  JOIN order_items AS oi
+    ON o.order_id = oi.order_id
+  WHERE
+    o.status <> 'cancelled'
+    AND o.order_date >= '2024-01-01'
+    AND o.order_date < '2025-01-01'
+  GROUP BY
+    c.region,
+    CAST(DATE_TRUNC('MONTH', o.order_date) AS DATE)
+), lagged_revenue AS (
+  SELECT
+    region,
+    month,
+    revenue_inr,
+    LAG(revenue_inr) OVER (PARTITION BY region ORDER BY month) AS prev_month_revenue_inr
+  FROM monthly_region_revenue
+), region_drops AS (
+  SELECT
+    region,
+    month,
+    revenue_inr,
+    prev_month_revenue_inr,
+    ROUND(
+      (
+        (
+          revenue_inr - prev_month_revenue_inr
+        ) / prev_month_revenue_inr
+      ) * 100.0,
+      2
+    ) AS mom_change_pct
+  FROM lagged_revenue
+  WHERE
+    prev_month_revenue_inr IS NOT NULL
+)
+SELECT
+  region,
+  month,
+  revenue_inr,
+  prev_month_revenue_inr,
+  mom_change_pct
+FROM region_drops
+ORDER BY
+  mom_change_pct ASC
+LIMIT 1",,"Held-out: a rupee reading gives a different answer (North, December)."
+H06,time analysis,What was total revenue in Q3 2025?,answer,ok,True,PASS: correct result,1,9.3,0,"Q3 2025 is defined as July 1, 2025 to September 30, 2025. Revenue means gross revenue (excluding cancelled orders).","SELECT
+  ROUND(CAST(SUM(oi.quantity * oi.unit_price) AS DECIMAL), 2) AS total_revenue_inr
+FROM orders AS o
+JOIN order_items AS oi
+  ON o.order_id = oi.order_id
+WHERE
+  o.status <> 'cancelled'
+  AND o.order_date >= '2025-07-01'
+  AND o.order_date <= '2025-09-30'
+LIMIT 1000",,Held-out: bare 'revenue' with a period means gross revenue.
+H07,time analysis,What was revenue last month?,answer,ok,True,PASS: correct result,1,1.4,0,"Last month refers to December 2025, and revenue is gross revenue (excluding cancelled orders).","SELECT
+  ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue_inr
+FROM orders AS o
+JOIN order_items AS oi
+  ON o.order_id = oi.order_id
+WHERE
+  o.status <> 'cancelled' AND DATE_TRUNC('MONTH', o.order_date) = '2025-12-01'
+LIMIT 1000",,"Held-out: bare 'revenue' plus 'last month' (latest month in the data, December 2025)."
+H08,joins,What was net revenue for the East region in 2025?,answer,ok,True,PASS: correct result,1,2.7,0,Net revenue includes only delivered orders for the year 2025.,"SELECT
+  ROUND(SUM(oi.quantity * oi.unit_price), 2) AS net_revenue_inr
+FROM orders AS o
+JOIN order_items AS oi
+  ON o.order_id = oi.order_id
+JOIN customers AS c
+  ON o.customer_id = c.customer_id
+WHERE
+  o.status = 'delivered'
+  AND c.region = 'East'
+  AND EXTRACT(YEAR FROM o.order_date) = 2025
+LIMIT 1000",,Held-out: an explicit 'net' must still give net revenue after the fix.
