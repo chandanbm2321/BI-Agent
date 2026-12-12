@@ -19,6 +19,7 @@ load_dotenv(ROOT / ".env")
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 RATE_LIMIT_WAIT_SECONDS = 20          # free tier: wait for the per-minute limit to reset, once
 SERVER_RETRY_WAIT_SECONDS = (2, 6)    # brief pauses before retrying a temporary server error
+REQUEST_TIMEOUT_MS = 40_000           # give up on a request that hangs (the slowest normal answer took 16 s)
 
 
 class LLMError(Exception):
@@ -44,7 +45,7 @@ def generate(system_prompt: str, user_prompt: str, json_output: bool = False) ->
     if not api_key:
         raise LLMError("GEMINI_API_KEY is missing. Add it to your .env file and restart the app.")
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS))
     config = types.GenerateContentConfig(
         system_instruction=system_prompt,
         response_mime_type="application/json" if json_output else None,
@@ -59,7 +60,8 @@ def generate(system_prompt: str, user_prompt: str, json_output: bool = False) ->
         except Exception as exc:  # the SDK raises several different error types
             code, message = _code_and_text(exc)
             rate_limited = code == 429 or "RESOURCE_EXHAUSTED" in message
-            server_problem = (code is not None and code >= 500) or "UNAVAILABLE" in message
+            timed_out = "timeout" in type(exc).__name__.lower() or "timed out" in message.lower()
+            server_problem = (code is not None and code >= 500) or "UNAVAILABLE" in message or timed_out
 
             if rate_limited:
                 if not rate_limit_retried:
@@ -73,8 +75,8 @@ def generate(system_prompt: str, user_prompt: str, json_output: bool = False) ->
                     time.sleep(SERVER_RETRY_WAIT_SECONDS[server_retries])
                     server_retries += 1
                     continue
-                raise LLMError(f"Google's server had a temporary problem (error {code or 'unknown'}). "
-                               "Try again in a moment.") from exc
+                what = "did not answer in time" if timed_out else f"had a temporary problem (error {code or 'unknown'})"
+                raise LLMError(f"Google's server {what}. Try again in a moment.") from exc
             if code == 404 or "NOT_FOUND" in message:
                 raise LLMError(f"The model '{model_name()}' was not found. Check GEMINI_MODEL in .env.") from exc
             if code in (400, 401, 403) or "API key" in message:
