@@ -6,6 +6,7 @@ use this same function, ideally with a dedicated read-only database user as well
 """
 import os
 from pathlib import Path
+from typing import Any, Mapping
 
 import pandas as pd
 import streamlit as st
@@ -30,9 +31,9 @@ def get_engine():
     return create_engine(url)
 
 
-def run_query(sql: str) -> pd.DataFrame:
-    """Run one SQL query and return the result as a DataFrame."""
+def run_query(sql: str, params: Mapping[str, Any] | None = None) -> pd.DataFrame:
+    """Run one read-only SQL query (with optional named parameters) and return a DataFrame."""
     with get_engine().connect() as conn:
         conn.execute(text("SET TRANSACTION READ ONLY"))
         conn.execute(text("SET LOCAL statement_timeout = '10s'"))
-        return pd.read_sql_query(text(sql), conn)
+        return pd.read_sql_query(text(sql), conn, params=params)

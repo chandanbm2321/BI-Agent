@@ -1,4 +1,5 @@
-"""BI Agent app: ask questions in plain English, or browse the verified queries.
+"""BI Agent app: ask questions in plain English (SQL, Policy RAG, Review RAG, or Hybrid),
+or browse the verified SQL queries.
 
 Run from the project root with the virtual environment active:
     python -m streamlit run src/app.py
@@ -13,12 +14,22 @@ import streamlit as st
 
 import db
 import llm
+import router_agent
 import text_to_sql
 
 logging.getLogger("sqlglot").setLevel(logging.ERROR)
 
 ROOT = Path(__file__).resolve().parent.parent
 QUERY_FILE = ROOT / "sql" / "02_core_queries.sql"
+
+ROUTE_LABELS = {
+    "sql": "SQL",
+    "policy_rag": "Policy RAG (pgvector)",
+    "review_rag": "Review RAG (pgvector)",
+    "hybrid": "Hybrid: SQL + RAG",
+    "clarify": "Clarification",
+    "cannot_answer": "Refused / Out of scope",
+}
 
 st.set_page_config(page_title="BI Agent", layout="wide")
 
@@ -100,28 +111,87 @@ def show_result_table(df: pd.DataFrame, key: str):
     st.caption(f"{len(df)} row{'s' if len(df) != 1 else ''}")
 
 
+def show_policy_evidence(policy_hits: list):
+    if not policy_hits:
+        return
+    with st.expander(f"Policy sources ({len(policy_hits)})", expanded=True):
+        for i, hit in enumerate(policy_hits, 1):
+            st.markdown(
+                f"**{i}. `{hit['doc_name']}` :: {hit['section_heading']}** "
+                f"(similarity `{hit['score']:.4f}`)"
+            )
+            st.write(hit["chunk_text"])
+
+
+def show_review_evidence(review_out: dict | None):
+    if not review_out or not review_out.get("results"):
+        return
+    total = review_out.get("total_matching_reviews", 0)
+    unique = review_out.get("unique_texts_searched", 0)
+    filters = review_out.get("filters") or {}
+    with st.expander(f"Customer review evidence ({len(review_out['results'])} shown)", expanded=True):
+        filter_text = ", ".join(f"{k}={v}" for k, v in filters.items()) if filters else "none"
+        st.caption(
+            f"SQL filters: {filter_text} | Matched {total:,} reviews "
+            f"({unique:,} distinct indexed texts searched via pgvector)."
+        )
+        for i, hit in enumerate(review_out["results"], 1):
+            prods = ", ".join(hit.get("products", [])[:3])
+            st.markdown(
+                f"**{i}.** similarity `{hit['score']:.4f}` | count `{hit['review_count']}` | "
+                f"avg rating `{hit['avg_rating']}` | products: *{prods}*"
+            )
+            st.write(hit["review_text"])
+
+
 def ask_tab():
-    st.caption(f"Ask a business question in plain English. The AI writes the SQL, a safety check "
-               f"validates it, and it runs on a read-only connection. Model: {llm.model_name()}.")
+    st.caption(
+        f"Ask business, policy, or customer-feedback questions in plain English. "
+        f"SQL runs read-only after validation; policy & review search uses PostgreSQL + pgvector. "
+        f"Models: `{llm.model_name()}` / `{llm.embedding_model_name()}`."
+    )
     with st.form("ask_form"):
         question = st.text_area(
             "Your question",
-            placeholder="Which region had the biggest revenue drop in August 2025?",
+            placeholder="Did late deliveries increase in South India in October 2025, and what are customers saying?",
             height=90)
-        explain = st.checkbox("Also write a short explanation (uses one extra request)", value=True)
+        col1, col2 = st.columns(2)
+        with col1:
+            mode = st.radio(
+                "Mode",
+                ["Auto (SQL + RAG)", "SQL only"],
+                horizontal=True,
+            )
+        with col2:
+            explain = st.checkbox("Write a short explanation (uses one extra request)", value=True)
         submitted = st.form_submit_button("Ask")
 
     if submitted:
         with st.spinner("Thinking..."):
-            st.session_state["answer"] = text_to_sql.answer_question(question, explain=explain)
+            if mode == "SQL only":
+                res = text_to_sql.answer_question(question, explain=explain)
+                res.setdefault("route", "sql")
+                res.setdefault("policy_hits", [])
+                res.setdefault("review_out", None)
+                st.session_state["answer"] = res
+            else:
+                st.session_state["answer"] = router_agent.answer_question(question, explain=explain)
 
     answer = st.session_state.get("answer")
     if answer is None:
-        st.info("Try: *What was total revenue in 2025?*, *Top 5 products by revenue*, or "
-                "*Did late deliveries increase in South India in October 2025?*")
+        st.info(
+            "Try:\n"
+            "- **SQL:** *Which region had the biggest month-on-month revenue drop in 2025?*\n"
+            "- **Policy RAG:** *What is the return window and refund fee for change-of-mind returns?*\n"
+            "- **Review RAG:** *What do customers complain about for deliveries in South India in October 2025?*\n"
+            "- **Hybrid:** *Did late deliveries increase in South India in October 2025, and what do reviews say?*"
+        )
         return
 
+    route = answer.get("route", "sql")
     st.markdown(f"**Question:** {answer['question']}")
+    st.caption(f"Route: **{ROUTE_LABELS.get(route, route)}**")
+
     status = answer["status"]
     if status == "clarify":
         st.warning(f"I need a little more detail: {answer['message']}")
@@ -133,17 +203,24 @@ def ask_tab():
         st.error(answer["message"] or "Something went wrong.")
         return
 
-    if answer["assumptions"]:
+    if answer.get("assumptions"):
         st.info(f"Assumption: {answer['assumptions']}")
-    if answer["explanation"]:
+    if answer.get("explanation"):
         st.success(answer["explanation"])
-    with st.expander("Show the SQL that was run", expanded=False):
-        st.code(answer["sql"], language="sql")
-        st.caption(f"Attempts: {answer['attempts']}. The query was checked for safety and ran read-only.")
-    if answer["df"].empty:
-        st.write("The query ran but returned no rows.")
-    else:
-        show_result_table(answer["df"], key="ask")
+
+    if answer.get("sql"):
+        with st.expander("Show the SQL that was run", expanded=False):
+            st.code(answer["sql"], language="sql")
+            st.caption(f"Attempts: {answer.get('attempts', 1)}. The query was checked for safety and ran read-only.")
+        df = answer.get("df")
+        if df is not None:
+            if df.empty:
+                st.write("The query ran but returned no rows.")
+            else:
+                show_result_table(df, key="ask")
+
+    show_policy_evidence(answer.get("policy_hits") or [])
+    show_review_evidence(answer.get("review_out"))
 
 
 def explorer_tab():
