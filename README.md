@@ -63,36 +63,48 @@ Treat these as ranges, not exact figures.
 | Layer | Technology |
 |---|---|
 | Language | Python |
-| Database | PostgreSQL, SQLAlchemy, psycopg |
-| Data and charts | pandas, Plotly |
+| Database | PostgreSQL, pgvector (HNSW cosine index), SQLAlchemy, psycopg |
+| Data and charts | pandas, numpy, Plotly |
 | Interface | Streamlit |
 | LLM | Gemini API (`gemini-3.5-flash-lite`, free tier) |
+| Embeddings | Gemini API (`gemini-embedding-001`, 768 dimensions) |
 | SQL safety | sqlglot (parsing and validation) |
-| Testing | pytest, a custom benchmark runner |
+| Testing | pytest, custom SQL and RAG benchmark runners |
 
 ## Project structure
 
 ```
 src/
-  app.py              Streamlit app (ask tab and verified-queries tab)
-  text_to_sql.py      Prompt building, LLM call, validation, retry, explanation
-  sql_validator.py    Safety checks on generated SQL
-  llm.py              The only file that talks to the LLM provider
-  db.py               Read-only query execution with a timeout
-  generate_data.py    Creates the synthetic dataset
-  load_data.py        Creates tables and loads the CSV files
-  run_benchmark.py    Runs the benchmark and writes a report
-  summarize_runs.py   Combines several benchmark runs
-  check_llm.py        Tests the API key and lists model names
-sql/                  Schema and 10 verified queries
-docs/                 Data dictionary, metric definitions, evaluation report
-benchmark/            Questions with verified answers; results go in benchmark/results/
-tests/                Safety tests for the SQL validator
+  app.py                Streamlit app (Auto SQL+RAG / SQL-only Ask tab and Verified Queries tab)
+  router_agent.py       Routes questions across SQL, Policy RAG, Review RAG, and Hybrid
+  text_to_sql.py        Prompt building, LLM call, validation, retry, explanation
+  sql_validator.py      Safety checks on generated SQL
+  rag_core.py           Policy chunking, hashing, pgvector formatting, similarity helpers
+  rag_retriever.py      pgvector cosine search for policies and SQL-filtered reviews
+  build_rag_index.py    Resumable indexer for policy and review embeddings in PostgreSQL
+  llm.py                The only file that talks to the LLM and embedding provider
+  db.py                 Parameterized read-only query execution with a timeout
+  generate_data.py      Creates the synthetic dataset
+  generate_reviews.py   Generates varied per-product, per-theme reviews (committed JSON)
+  enrich_reviews.py     Replaces template review texts in PostgreSQL with generated reviews
+  load_data.py          Creates tables and loads the CSV files
+  run_benchmark.py      Runs the Text-to-SQL benchmark and writes a report
+  run_rag_benchmark.py  Runs the RAG retrieval and router benchmark
+  summarize_runs.py     Combines several Text-to-SQL benchmark runs
+  check_llm.py          Tests the API key and lists generation model names
+  check_embeddings.py   Tests the API key and lists embedding model names
+rag/
+  policies/             8 policy Markdown documents (37 section chunks)
+  reviews_generated.json 2,880 generated reviews across 60 products and 4 themes
+sql/                    Schema, 10 verified queries, and pgvector RAG schema (03_rag_schema.sql)
+docs/                   Data dictionary, metric definitions, evaluation report
+benchmark/              SQL and RAG benchmark questions; results go in benchmark/results/
+tests/                  60 unit tests (SQL validator, RAG, and router)
 ```
 
 ## Setup
 
-You need Python 3.12 or newer, PostgreSQL, and a free Gemini API key from Google AI Studio.
+You need Python 3.12 or newer, PostgreSQL with the `pgvector` extension, and a free Gemini API key from Google AI Studio.
 
 ```
 git clone https://github.com/chandanbm2321/BI-Agent.git
@@ -102,7 +114,11 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-1. In PostgreSQL, create an empty database named `bi_agent`.
+1. In PostgreSQL, create an empty database named `bi_agent` and enable `pgvector`:
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS vector;
+   ```
+   On Windows, prebuilt `pgvector` binaries matching PostgreSQL 15–19 are available from [andreiramani/pgvector_pgsql_windows](https://github.com/andreiramani/pgvector_pgsql_windows/releases).
 2. Create a file named `.env` in the project folder (copy `.env.example`) and fill in your values:
    ```
    DB_HOST=localhost
@@ -112,17 +128,25 @@ python -m pip install -r requirements.txt
    DB_PASSWORD=your_password
    GEMINI_API_KEY=your_key
    GEMINI_MODEL=gemini-3.5-flash-lite
+   GEMINI_EMBEDDING_MODEL=gemini-embedding-001   # optional (this is the default)
    ```
    `.env` is ignored by Git. Never commit real keys or passwords.
-3. Check the API key and model name:
+3. Check the API key, generation model, and embedding model:
    ```
    python src/check_llm.py
+   python src/check_embeddings.py
    ```
-4. Generate the data and load it into PostgreSQL:
+4. Generate the base data, load it into PostgreSQL, and apply the enriched reviews:
    ```
    python src/generate_data.py
    python src/load_data.py
+   python src/enrich_reviews.py
    ```
+5. Build the `pgvector` index for policies (37 chunks) and distinct reviews (2,537 texts):
+   ```
+   python src/build_rag_index.py --delay 62
+   ```
+   `--delay 62` stays under Gemini's free-tier limit (100 embed texts/min). The script is resumable and skips rows already indexed—do not pass `--rebuild` when resuming after hitting the 1,000/day free-tier cap.
 
 ## Run
 
@@ -130,15 +154,16 @@ python -m pip install -r requirements.txt
 python -m streamlit run src/app.py
 ```
 
-Try: *What was total revenue in 2025?*, *Top 5 products by revenue*, or
-*Did late deliveries increase in South India in October 2025?*
+Try: *What was total revenue in 2025?*, *What is the return window for electronics?*, or
+*Did late deliveries increase in South India in October 2025, and what are customers saying?*
 
 ## Test and evaluate
 
 ```
-python -m pytest tests -v                                         # 41 safety tests
-python src/run_benchmark.py --tag v5 --delay 8                    # core benchmark
-python src/run_benchmark.py --set heldout --tag v5 --delay 8      # held-out benchmark
+python -m pytest tests -v                                         # 60 tests (SQL safety, RAG, router)
+python src/run_benchmark.py --tag v5 --delay 8                    # core Text-to-SQL benchmark
+python src/run_benchmark.py --set heldout --tag v5 --delay 8      # held-out Text-to-SQL benchmark
+python src/run_rag_benchmark.py --delay 6 --tag v1                # RAG retrieval & router benchmark
 python src/summarize_runs.py benchmark/results/benchmark_core_v5_*.csv --name v5_core
 ```
 
