@@ -1,0 +1,24 @@
+suite,id,passed,expected,actual,metric
+policy_retrieval,P01,True,returns_policy.md :: ['Return window'],returns_policy.md :: Return window (0.732),rank=1
+policy_retrieval,P02,True,returns_policy.md :: ['Return fees'],returns_policy.md :: Return fees (0.741),rank=1
+policy_retrieval,P03,True,shipping_and_delivery.md :: ['Late deliveries'],shipping_and_delivery.md :: Late deliveries (0.798),rank=1
+policy_retrieval,P04,True,shipping_and_delivery.md :: ['Shipping fee'],shipping_and_delivery.md :: Shipping fee (0.762),rank=1
+policy_retrieval,P05,True,payments_and_cod.md :: ['Cash on Delivery'],payments_and_cod.md :: Cash on Delivery (0.785),rank=1
+policy_retrieval,P06,True,payments_and_cod.md :: ['Failed payments'],payments_and_cod.md :: Failed payments (0.769),rank=1
+policy_retrieval,P07,True,cancellations.md :: ['Repeated cancellations'],cancellations.md :: Repeated cancellations (0.832),rank=1
+policy_retrieval,P08,True,warranty_electronics.md :: ['Warranty periods'],warranty_electronics.md :: Warranty periods (0.779),rank=1
+policy_retrieval,P09,True,damaged_or_wrong_item.md :: ['Reporting a problem'],damaged_or_wrong_item.md :: Reporting a problem (0.794),rank=1
+policy_retrieval,P10,True,"customer_support.md :: ['Contact hours', 'Languages']",customer_support.md :: Languages (0.743),rank=1
+policy_retrieval,P11,True,sale_periods_and_pricing.md :: ['Price adjustment'],sale_periods_and_pricing.md :: Price adjustment (0.788),rank=1
+policy_retrieval,P12,True,sale_periods_and_pricing.md :: ['Coupons'],shipping_and_delivery.md :: Late deliveries (0.781),rank=2
+review_retrieval,RV01,True,theme precision@5 >= 60%,5/5 (100%),unique_texts=465
+router,RT01,True,sql,sql,"{""date_from"": ""2025-01-01"", ""date_to"": ""2025-12-31""}"
+router,RT02,True,sql,sql,"{""category"": ""Electronics""}"
+router,RT03,True,policy_rag,policy_rag,{}
+router,RT04,True,policy_rag,policy_rag,{}
+router,RT05,True,review_rag,review_rag,"{""category"": ""Electronics"", ""product_name"": ""Wireless Earbuds""}"
+router,RT06,False,review_rag,hybrid,"{""region"": ""South"", ""date_from"": ""2025-10-01"", ""date_to"": ""2025-10-31""}"
+router,RT07,True,hybrid,hybrid,"{""region"": ""South"", ""date_from"": ""2025-10-01"", ""date_to"": ""2025-10-31""}"
+router,RT08,True,hybrid,hybrid,"{""date_from"": ""2025-01-01"", ""date_to"": ""2025-12-31""}"
+router,RT09,True,cannot_answer,cannot_answer,{}
+router,RT10,True,cannot_answer,cannot_answer,{}

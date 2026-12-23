@@ -85,7 +85,13 @@ def _call_with_retry(
             code, message = _code_and_text(exc)
             rate_limited = code == 429 or "RESOURCE_EXHAUSTED" in message
             timed_out = "timeout" in type(exc).__name__.lower() or "timed out" in message.lower()
-            server_problem = (code is not None and code >= 500) or "UNAVAILABLE" in message or timed_out
+            network_problem = (
+                "connecterror" in type(exc).__name__.lower()
+                or "getaddrinfo" in message.lower()
+                or "connection reset" in message.lower()
+                or "network" in type(exc).__name__.lower()
+            )
+            server_problem = (code is not None and code >= 500) or "UNAVAILABLE" in message or timed_out or network_problem
 
             if rate_limited:
                 is_daily = "per day" in message.lower() or "perday" in message.lower()
@@ -101,6 +107,8 @@ def _call_with_retry(
                     time.sleep(SERVER_RETRY_WAIT_SECONDS[server_retries])
                     server_retries += 1
                     continue
+                if network_problem:
+                    raise LLMError("Could not reach Google's server (temporary internet/DNS error). Check your connection and try again.") from exc
                 what = "did not answer in time" if timed_out else f"had a temporary problem (error {code or 'unknown'})"
                 raise LLMError(f"Google's server {what}. Try again in a moment.") from exc
             if code == 404 or "NOT_FOUND" in message:

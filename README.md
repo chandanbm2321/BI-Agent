@@ -49,8 +49,11 @@ limitations are in [docs/evaluation_report.md](docs/evaluation_report.md).
 | Correct answers, held-out questions (3 runs) | 17/18 (94%) |
 | Ambiguous requests handled | 12/12 (core), 3/3 (held-out) |
 | Unsafe or off-topic requests refused (all versions) | 30/30 |
-| Safety validator tests | 41 passing |
-| Median time per question | about 1.5 seconds |
+| Safety validator tests | 41 passing (plus RAG & router unit tests) |
+| Policy retrieval Recall@3 / Recall@5 (`rag_v1`) | 12/12 (100%) / 12/12 (100%), MRR 0.958 |
+| Review retrieval theme precision@5 (`RV01`) | 5/5 (100%) |
+| Router accuracy (`RT01`–`RT10`) | 9/10 (90%) |
+| Median time per question (SQL) | about 1.5 seconds |
 
 Results vary between runs: the same version scored between 82% and 100% in different core runs.
 Treat these as ranges, not exact figures.
@@ -157,7 +160,8 @@ Run each set several times, because the model's answers vary.
 - A small benchmark written by the author, and one free-tier model whose answers vary between runs.
 - Question-specific weaknesses are listed in the evaluation report, for example the model sometimes counts
   cancelled orders as orders and rarely writes a subtly wrong condition that still runs.
-- Document search (RAG) is not built yet. It is the next planned stage.
+- The RAG benchmark is small (12 policy questions, 1 review-theme query, 10 router cases) and evaluated
+  on synthetic documents and reviews; end-to-end answer faithfulness is not yet graded automatically.
 
 ## Troubleshooting (Windows)
 

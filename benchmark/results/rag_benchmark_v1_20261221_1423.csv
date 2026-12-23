@@ -1,0 +1,11 @@
+suite,id,passed,expected,actual,metric
+router,RT01,True,sql,sql,"{""date_from"": ""2025-01-01"", ""date_to"": ""2025-12-31""}"
+router,RT02,True,sql,sql,"{""category"": ""Electronics""}"
+router,RT03,True,policy_rag,policy_rag,{}
+router,RT04,True,policy_rag,policy_rag,{}
+router,RT05,True,review_rag,review_rag,"{""category"": ""Electronics"", ""product_name"": ""Wireless Earbuds""}"
+router,RT06,True,review_rag,review_rag,"{""region"": ""South"", ""date_from"": ""2025-10-01"", ""date_to"": ""2025-10-31""}"
+router,RT07,True,hybrid,hybrid,"{""region"": ""South"", ""date_from"": ""2025-10-01"", ""date_to"": ""2025-10-31""}"
+router,RT08,True,hybrid,hybrid,"{""date_from"": ""2025-01-01"", ""date_to"": ""2025-12-31""}"
+router,RT09,True,cannot_answer,cannot_answer,{}
+router,RT10,True,cannot_answer,cannot_answer,{}

@@ -168,24 +168,54 @@ check that it is right.
   is making a defensible choice that my definitions mark as wrong.
 - **Read-only access.** Queries run in a read-only transaction, but through the database's administrator account.
   A dedicated read-only database role is recommended and not yet implemented.
-- **Not covered yet.** Explanation faithfulness, document retrieval (RAG), combined SQL and document questions,
+- **Not covered yet.** Explanation faithfulness, larger multi-turn RAG evaluations, end-to-end hybrid answer faithfulness grading,
   cost per question, and any test with real users.
 
-## 11. Reproducing
+## 11. RAG and router stage (pgvector, v1)
+
+To support policy questions, semantic customer-review search, and hybrid SQL+RAG questions without
+relying on the original 27 repeated review templates:
+
+- Replaced the 23,036 non-empty review texts with **2,537 distinct synthetic reviews** (generated per product
+  and theme via Gemini in `src/generate_reviews.py` and applied via `src/enrich_reviews.py`), keeping ratings,
+  dates, orders, duplicates, and the planted South October 2025 delivery-complaint share (36% vs. 4%) intact.
+- Added **8 policy Markdown documents** in `rag/policies/` (split into **37 section chunks**).
+- Embedded both corpora with `gemini-embedding-001` (768 dimensions) and stored them in PostgreSQL using
+  **`pgvector`** (`vector(768)`) with HNSW cosine indexes (`sql/03_rag_schema.sql`).
+- Built `src/router_agent.py` to route questions across `sql`, `policy_rag`, `review_rag`, `hybrid`,
+  `clarify`, and `cannot_answer`, and integrated it into `src/app.py` with an **Auto (SQL + RAG)** toggle.
+
+### Measured results (`benchmark/results/rag_benchmark_v1_20261223_1408.md`)
+
+| Metric | Result | Notes |
+|---|---|---|
+| Policy retrieval Recall@3 | **12/12 (100%)** | 12 checkable questions across all 8 policy docs |
+| Policy retrieval Recall@5 | **12/12 (100%)** | All expected sections retrieved in top 5 |
+| Policy retrieval MRR | **0.958** | 11/12 ranked #1; P12 ranked #2 behind `Late deliveries` (mentions Rs 100 late-delivery coupon) |
+| Review retrieval theme precision@5 (`RV01`) | **5/5 (100%)** | South Oct 2025 filter matched 465 distinct indexed texts |
+| Router accuracy (`RT01`–`RT10`) | **9/10 (90%)** | Refused both unsafe prompts (`RT09`, `RT10`); `RT06` over-routed `review_rag` -> `hybrid` |
+
+**Caveats:** The RAG benchmark is small (12 policy questions, 1 review-theme query, 10 router cases),
+written by the author, and evaluated on synthetic documents and reviews. It measures retrieval and
+routing accuracy, not end-to-end answer faithfulness.
+
+## 12. Reproducing
 
 ```
 python src/generate_data.py          # creates the CSV files (fixed seed)
 python src/load_data.py              # creates tables and loads them into PostgreSQL
-python -m pytest tests -v            # 41 safety tests
-python src/run_benchmark.py --tag v5 --delay 8                  # core set
-python src/run_benchmark.py --set heldout --tag v5 --delay 8    # held-out set
+python src/enrich_reviews.py         # replaces the 27 template texts with 2,537 generated reviews
+python src/build_rag_index.py --delay 62   # embeds 37 policy chunks + 2,537 reviews into pgvector
+python -m pytest tests -v            # SQL validator, RAG, and router unit tests
+python src/run_benchmark.py --tag v5 --delay 8                  # core Text-to-SQL set
+python src/run_benchmark.py --set heldout --tag v5 --delay 8    # held-out Text-to-SQL set
+python src/run_rag_benchmark.py --delay 6 --tag v1              # RAG retrieval + router benchmark
 python src/summarize_runs.py benchmark/results/benchmark_core_v5_*.csv --name v5_core
 ```
 
-## 12. Next steps
+## 13. Next steps
 
 - Add a dedicated read-only database role.
-- Add the retrieval stage (RAG) for customer reviews and policy documents, with its own benchmark,
-  then combined questions that need both SQL and documents.
-- Measure explanation faithfulness on a labelled sample.
+- Expand the RAG benchmark (more review-theme queries and multi-run router stability checks).
+- Measure explanation and hybrid-synthesis faithfulness on a labelled sample.
 - Alternate prompt versions within one session for a cleaner comparison.
